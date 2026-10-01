@@ -7,21 +7,27 @@ Keeps a Windows laptop awake when power settings are locked by policy.
 - Every 4m55s moves the mouse by 1px, alternating left and right, to reset the user idle
   timer (covers idle screen lock and "away" status).
 
-No admin rights and no dependencies are required.
+No admin rights are required.
 
 ## Usage
 
+Every launch is a toggle:
+
+- no instance running: starts a background daemon, shows a tray icon and the
+  `Sleepless ON` notification
+- instance running: stops it and shows the `Sleepless OFF` notification
+
 ```sh
 cargo build --release
-./target/release/sleepless.exe        # default interval 295s
-./target/release/sleepless.exe 60     # custom interval in seconds
+./target/release/sleepless.exe        # toggle, default interval 295s
+./target/release/sleepless.exe 60     # toggle, custom interval in seconds
 ```
 
-The release build has no console window and runs in the background. The debug build
-(`cargo run`) keeps the console and stops with Ctrl+C. The execution state is released
-automatically when the process exits.
+The launcher returns immediately, the daemon runs detached without a console window.
+The running state is a named event `Local\sleepless-stop` in the user session, so the
+check does not depend on process names and two daemons cannot run at once.
 
-Stop the background instance:
+Force stop, if ever needed:
 
 ```sh
 taskkill //f //im sleepless.exe    # from Git Bash
