@@ -24,16 +24,20 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, WAIT_TIMEOUT},
     Security::SECURITY_ATTRIBUTES,
     System::{
+        LibraryLoader::GetModuleHandleW,
         Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState},
         Threading::{CreateEventW, SetEvent, WaitForSingleObject},
     },
     UI::{
         Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput},
         Shell::{
-            NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-            Shell_NotifyIconW,
+            NIF_ICON, NIF_INFO, NIF_TIP, NIIF_LARGE_ICON, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+            NOTIFYICONDATAW, Shell_NotifyIconW,
         },
-        WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, IDI_INFORMATION, LoadIconW},
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetSystemMetrics, HICON, HWND_MESSAGE, IMAGE_ICON, LR_DEFAULTCOLOR,
+            LoadImageW, SM_CXICON, SM_CXSMICON, SYSTEM_METRICS_INDEX, SetProcessDPIAware,
+        },
     },
 };
 
@@ -64,6 +68,14 @@ fn nudge_mouse(dx: i32) -> bool {
     unsafe { SendInput(1, &input, mem::size_of::<INPUT>() as i32) == 1 }
 }
 
+/// Loads the embedded application icon (resource ID 1) at the given system metric size.
+fn load_icon(metric: SYSTEM_METRICS_INDEX) -> HICON {
+    unsafe {
+        let size = GetSystemMetrics(metric);
+        LoadImageW(GetModuleHandleW(ptr::null()), ptr::without_provenance(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR)
+    }
+}
+
 /// Tray icon used to show balloon notifications (rendered as toasts on Windows 10+).
 struct Tray {
     hwnd: HWND,
@@ -84,7 +96,8 @@ impl Tray {
         data.hWnd = hwnd;
         data.uID = 1;
         data.uFlags = NIF_ICON | NIF_TIP;
-        data.hIcon = unsafe { LoadIconW(ptr::null_mut(), IDI_INFORMATION) };
+        data.hIcon = load_icon(SM_CXSMICON);
+        data.hBalloonIcon = load_icon(SM_CXICON);
         copy_wide(&mut data.szTip, tip);
         if unsafe { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
             unsafe { DestroyWindow(hwnd) };
@@ -95,7 +108,7 @@ impl Tray {
 
     fn notify(&mut self, title: &str, text: &str) {
         self.data.uFlags = NIF_INFO | NIF_TIP;
-        self.data.dwInfoFlags = NIIF_INFO;
+        self.data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
         self.data.szInfoTitle = [0; 64];
         self.data.szInfo = [0; 256];
         copy_wide(&mut self.data.szInfoTitle, title);
@@ -170,6 +183,8 @@ fn run_daemon(event: HANDLE, interval: Duration) {
         eprintln!("warning: SetThreadExecutionState failed, relying on mouse nudges only");
     }
 
+    // Without DPI awareness the icon sizes are reported for 100% scaling and look blurry.
+    unsafe { SetProcessDPIAware() };
     let mut tray = Tray::new("Sleepless");
     if let Some(tray) = tray.as_mut() {
         tray.notify("Sleepless ON", "Keeping the computer awake");
